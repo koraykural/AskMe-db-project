@@ -9,8 +9,8 @@ from . import con
 
 class User:
     def __init__(self, email=None, username=None, pw_hash=None,
-                 id=str(uuid()), askpoints=10, registered_at=None):
-        self.id = id
+                 id=None, askpoints=10, registered_at=None):
+        self.id = id or str(uuid())
         self.email = email
         self.username = username
         self.password = pw_hash
