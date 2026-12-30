@@ -36,10 +36,11 @@ def register_error_handlers(app):
         ValidationError, lambda e: api_error(e.message))
 
     @app.teardown_request
-    def rollback_on_error(exception):
-        if exception:
-            from app.database import con
-            con.rollback()
+    def end_transaction(exception):
+        # Writes have committed by now. This ends the transaction that reads
+        # leave open and clears a failed one.
+        from app.database import con
+        con.rollback()
 
     return None
 

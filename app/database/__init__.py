@@ -2,14 +2,63 @@
 Database module
 This file contains connection to Database
 """
+import psycopg2
+from psycopg2 import extensions
+
 from app.exts import pgpool
 
 
-def get_con():
-    return pgpool.getconn()
+class Connection:
+    """
+    The worker's database connection, replaced when the server has closed it
+    (Postgres restarts on package upgrades; the app keeps running).
+
+    psycopg2 only notices a dead connection when it is used, so the first
+    cursor of each transaction checks it. A connection lost in the middle of
+    a transaction still raises: that work can't be resumed.
+    """
+
+    def __init__(self):
+        self._con = pgpool.getconn()
+
+    def _discard(self):
+        if self._con is not None:
+            con, self._con = self._con, None
+            pgpool.putconn(con, close=True)
+
+    def _is_alive(self):
+        try:
+            with self._con.cursor() as cur:
+                cur.execute('SELECT 1')
+            return True
+        except (psycopg2.OperationalError, psycopg2.InterfaceError):
+            return False
+
+    def cursor(self):
+        if self._con is not None:
+            status = self._con.info.transaction_status
+            if (status == extensions.TRANSACTION_STATUS_UNKNOWN
+                    or (status == extensions.TRANSACTION_STATUS_IDLE
+                        and not self._is_alive())):
+                self._discard()
+        if self._con is None:
+            self._con = pgpool.getconn()
+        return self._con.cursor()
+
+    def commit(self):
+        self._con.commit()
+
+    def rollback(self):
+        """End the transaction. A dead connection has nothing to roll back."""
+        if self._con is None:
+            return
+        try:
+            self._con.rollback()
+        except (psycopg2.OperationalError, psycopg2.InterfaceError):
+            self._discard()
 
 
-con = get_con()
+con = Connection()
 
 # Initial setup
 setup_statement = """
